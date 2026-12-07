@@ -26,8 +26,8 @@ cd android && ./gradlew assembleDebug        # build
 cd android && ./gradlew testDebugUnitTest    # unit tests
 cd android && ./gradlew lint                 # lint
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-cd backend && supabase db push               # apply migrations to the linked cloud project
-cd backend && supabase functions deploy ingest
+cd backend/supabase && npx supabase@latest db push --remote --yes                       # apply migrations to the linked cloud project
+cd backend/supabase && npx supabase@latest functions deploy ingest --remote --yes --use-api
 ```
 
 ## Rules

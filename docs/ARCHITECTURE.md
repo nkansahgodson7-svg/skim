@@ -65,7 +65,7 @@ create view feed as
 
 Row-level security is on for every table. The anon role gets `select` on `feed` only. No write policies exist; the Edge Function uses the service-role key, which bypasses RLS.
 
-### Ingestion function (`backend/functions/ingest`)
+### Ingestion function (`backend/supabase/functions/ingest`)
 
 1. Load active sources.
 2. Fetch each source: RSS feeds, `https://hacker-news.firebaseio.com/v0/topstories.json` plus item lookups, and YouTube channel feeds at `https://www.youtube.com/feeds/videos.xml?channel_id=<id>` (no API key needed).
@@ -77,9 +77,13 @@ Row-level security is on for every table. The anon role gets `select` on `feed` 
 
 Model: `claude-haiku-5-5`. Use plain API calls in v1 (cost is tiny; simpler than the Batch API). Estimated cost is well under $1 per month at about 150 items a day (see pricing in Anthropic's docs; recheck before launch).
 
-Secrets (`supabase secrets set`): `ANTHROPIC_API_KEY`. The service-role key is injected by Supabase into Edge Functions.
+Secrets (`supabase secrets set --remote`): `ANTHROPIC_API_KEY`, `INGEST_SECRET`. The service-role key is injected by Supabase into Edge Functions.
 
-Scheduling: `pg_cron` plus `pg_net` calls the function URL every 1 to 2 hours.
+The function is deployed with `verify_jwt = false` and rejects any request without a matching `x-cron-secret` header. The cron job reads the function URL and that secret from Vault (`ingest_url`, `ingest_secret`), created once in the SQL editor with `vault.create_secret`.
+
+Each run inserts at most 40 new items and also retries up to 20 stored items that have no summary. Thinking is disabled on the model call: with it on, the reply was cut off at `max_tokens`.
+
+Scheduling: `pg_cron` plus `pg_net` calls the function URL every 2 hours (`0 */2 * * *`, UTC).
 
 ### Security
 
@@ -98,7 +102,7 @@ GET /rest/v1/feed?kind=eq.video&order=published_at.desc&limit=20
 GET /rest/v1/feed?published_at=lt.<cursor>&order=published_at.desc&limit=20   # next page
 ```
 
-Headers: `apikey: <anon key>`, `Authorization: Bearer <anon key>`.
+Header: `apikey: <publishable key>` (`sb_publishable_...`). Send it in `apikey` only: it is not a JWT, so do not also send it as `Authorization: Bearer`.
 
 ## Android app (`android/`)
 
@@ -108,7 +112,7 @@ Headers: `apikey: <anon key>`, `Authorization: Bearer <anon key>`.
 - Tables: `feed_item` (cache), `saved_item` (bookmarks, stored locally; no accounts in v1).
 - Images: Coil. Videos: `android-youtube-player` embedded player.
 - Refresh: on app open and on pull to refresh. Cursor pagination by `published_at`.
-- Config: Supabase URL and anon key in `BuildConfig`. These are public by design; RLS protects the data.
+- Config: Supabase URL and publishable key (the successor to the anon key) in `BuildConfig`. These are public by design; RLS protects the data.
 - Minimum SDK: pick at project creation (suggest 26). Target SDK: latest stable.
 
 Suggested package layout:

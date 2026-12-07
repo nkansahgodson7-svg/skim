@@ -19,7 +19,7 @@ Work in this order. Each milestone has an exit check; do not start the next unti
 - Migrations for `sources`, `items`, `summaries`, `feed` view, RLS.
 - `ingest` Edge Function: fetch, dedupe, Claude call (summary, topic, importance), store. Cleanup job.
 - `pg_cron` schedule.
-- **Exit:** the table fills on its own every few hours; `GET /rest/v1/feed` returns items with summaries using the anon key; writes with the anon key are rejected.
+- **Exit:** the table fills on its own every few hours; `GET /rest/v1/feed` returns items with summaries using the publishable key; writes with it are rejected.
 
 ## M3: Android skeleton and theme
 
