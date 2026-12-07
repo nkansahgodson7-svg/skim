@@ -1,0 +1,4 @@
+project_id = "skim"
+
+[functions.ingest]
+verify_jwt = false # callers authenticate with the x-cron-secret header instead
