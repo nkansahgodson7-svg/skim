@@ -38,7 +38,7 @@ People who care about AI and tech follow many sites, channels and feeds. Catchin
 | Topic row | All, Models, Startups, Security, Gadgets, Dev. Filters the feed |
 | AI summary | 1 to 2 sentences per item, labeled "AI summary" |
 | Story detail | Large image, source, summary, "Read original" button, bookmark |
-| Videos tab | New uploads from a curated channel list, embedded playback |
+| Videos tab | New uploads from a curated channel list (`docs/SOURCES.md`). Full-screen paged feed, muted autoplay as you scroll, tap for sound, landscape option, embedded playback |
 | Saved | Bookmarks stored on the phone, shown as a grid, available offline |
 | Offline | Last feed is cached and shown with a clear offline note |
 | States | Loading, empty and failed states on every screen (see DESIGN.md) |

@@ -83,6 +83,10 @@ The function is deployed with `verify_jwt = false` and rejects any request witho
 
 Each run inserts at most 40 new items and also retries up to 20 stored items that have no summary. Thinking is disabled on the model call: with it on, the reply was cut off at `max_tokens`.
 
+Video sources: any YouTube channel is one row in `sources` (kind `youtube`). The researched channel list, plus Shorts-only (`UUSH`) and long-form-only (`UULF`) playlist feeds, is in `docs/SOURCES.md`.
+
+Known gap: images come only from the feed (media tags, YouTube thumbnails), so only about a third of articles have one. Fetching `og:image` per new article is planned (function change only).
+
 Scheduling: `pg_cron` plus `pg_net` calls the function URL every 2 hours (`0 */2 * * *`, UTC).
 
 ### Security
@@ -110,7 +114,7 @@ Header: `apikey: <publishable key>` (`sb_publishable_...`). Send it in `apikey` 
 - Layers: `ui/` (screens and ViewModels) -> `data/` (repository) -> `data/local` (Room) and `data/remote` (Retrofit).
 - Room is the source of truth. Opening the app shows cached items immediately, then refreshes in the background. The ViewModel exposes one `StateFlow<UiState>` per screen with explicit states: `Loading`, `Content`, `Empty`, `Error`, plus an `isOffline` flag when showing cached content.
 - Tables: `feed_item` (cache), `saved_item` (bookmarks, stored locally; no accounts in v1).
-- Images: Coil. Videos: `android-youtube-player` embedded player.
+- Images: Coil. Videos: `android-youtube-player` embedded player. The Videos tab is a vertical pager (one video per page); the page nearest the center plays muted, only one player is alive at a time, and a landscape button switches to a full-screen landscape player. Autoplay is off under reduced motion. Check YouTube's embed policies for autoplay and add an autoplay setting (always, Wi-Fi only, never) before release.
 - Refresh: on app open and on pull to refresh. Cursor pagination by `published_at`.
 - Config: Supabase URL and publishable key (the successor to the anon key) in `BuildConfig`. These are public by design; RLS protects the data.
 - Minimum SDK: pick at project creation (suggest 26). Target SDK: latest stable.

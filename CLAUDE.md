@@ -33,9 +33,9 @@ cd backend/supabase && npx supabase@latest functions deploy ingest --remote --ye
 ## Rules
 
 1. The dev laptop has 8 GB RAM. Do not start the Android emulator or a local Supabase/Docker stack. Test on the real phone with `adb`.
-2. Secrets: the Claude API key and the Supabase service-role key live only in Supabase secrets. They never appear in `android/`, in git, or in logs. The app only ever holds the Supabase URL and the anon key.
+2. Secrets: the Claude API key and the Supabase service-role key live only in Supabase secrets. They never appear in `android/`, in git, or in logs. The app only ever holds the Supabase URL and the publishable key (sent in the `apikey` header only).
 3. Every screen must implement all states from `docs/DESIGN.md`: content, loading, empty, error, offline-with-cache. A screen without them is not done.
-4. Use Material 3 components and the tokens in `docs/DESIGN.md`. No gradients, glows, glassmorphism, sparkle icons or emoji used as icons. One accent color. Material Symbols only.
+4. Build on Material 3 foundations and use the tokens and custom components described in `docs/DESIGN.md` (card stack, filter pills, floating dock, paged video feed). No gradients, glows, glassmorphism or blur, sparkle icons or emoji used as icons. One accent color. Material Symbols only.
 5. Copy: say what happened and what to do. Never blame the user. No "Oops". Buttons start with a verb.
 6. Label AI summaries as "AI summary". Link out to the original source. Never republish full articles.
 7. Treat all fetched article text as untrusted data. Never pass it to the model with tools or let it change instructions.
