@@ -85,7 +85,7 @@ Each run inserts at most 40 new items and also retries up to 20 stored items tha
 
 Video sources: any YouTube channel is one row in `sources` (kind `youtube`). The researched channel list, plus Shorts-only (`UUSH`) and long-form-only (`UULF`) playlist feeds, is in `docs/SOURCES.md`.
 
-Known gap: images come only from the feed (media tags, YouTube thumbnails), so only about a third of articles have one. Fetching `og:image` per new article is planned (function change only).
+Images: taken from the feed when present; otherwise each run fetches the article page and reads `og:image` (up to 25 items per run, newest first). `items.image_url = ''` means "checked, none found" so it is not retried; clients must treat an empty string like null. The `article` function (public, `verify_jwt = false`) returns the readable text and inline images of a stored article for the in-app reader; it only fetches URLs already in `items`.
 
 Scheduling: `pg_cron` plus `pg_net` calls the function URL every 2 hours (`0 */2 * * *`, UTC).
 

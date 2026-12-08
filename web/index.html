@@ -85,6 +85,9 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2}
 .story .body p{font-size:16px;line-height:26px;margin:0 0 16px}
 .story .body h3{font-size:20px;line-height:26px;margin:24px 0 8px}
 .story .body .note{margin:0 0 16px}
+.story figure{margin:0 0 16px}
+.story figure img{display:block;width:100%;height:auto;border-radius:20px;background:var(--skel);margin-bottom:8px}
+.story figure .note{margin:0}
 .story iframe{margin:12px 0}
 body.vtab{background:#000;color:#fff}
 .vtab main{max-width:none;padding:0}
@@ -120,6 +123,8 @@ body.vtab{background:#000;color:#fff}
 .land{position:fixed;inset:0;z-index:6;background:#000;display:grid;place-items:center}
 .land iframe{width:100%;height:100%;border-radius:0;margin:0;aspect-ratio:auto}
 .land .x{position:absolute;top:8px;left:8px;z-index:2;min-height:48px;padding:0 16px;border-radius:24px;background:rgba(0,0,0,.62);color:#fff}
+#ptr{display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:7;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:8px 16px;font-weight:600}
+html{overscroll-behavior-y:contain}
 </style>
 </head>
 <body>
@@ -170,12 +175,12 @@ const ytId = u => { try { const x = new URL(u); return x.hostname === 'youtu.be'
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'source'; } };
 const safeUrl = u => /^https?:\/\//.test(u) ? u : '#';
 
-async function fetchPage() {
+async function fetchPage(cur = cursor) {
   const q = new URLSearchParams({ select: '*', order: 'published_at.desc', limit: PAGE });
   if (tab === 'videos') q.set('kind', 'eq.video');
   else q.set('kind', 'eq.article');
   if (tab === 'digest' && topic !== 'all') q.set('topic', 'eq.' + topic);
-  if (cursor) q.set('published_at', 'lt.' + cursor);
+  if (cur) q.set('published_at', 'lt.' + cur);
   const r = await fetch(URL_ + '?' + q, { headers: { apikey: KEY } });
   if (!r.ok) throw new Error('http ' + r.status);
   return r.json();
@@ -327,30 +332,73 @@ function render() {
   if (!list.length) {
     const msg = tab === 'saved' ? ['Nothing saved yet. Tap the bookmark on any story or video to keep it here.', 'Go to Digest', () => go('digest')]
       : topic !== 'all' ? [`No ${topic} stories yet.`, 'Show all topics', () => setTopic('all')]
-      : ['Nothing new yet.', 'Refresh', () => go(tab)];
+      : ['Nothing new yet.', 'Refresh', () => go(tab, true)];
     $('list').replaceChildren(el('div', { className: 'state' }, el('p', {}, msg[0]), el('button', { className: 'btn', onclick: msg[2] }, msg[1])));
     $('more').replaceChildren();
     return;
   }
   $('list').replaceChildren(...list.map((it, i) => card(it, i === 0)));
-  $('more').replaceChildren(done && tab !== 'saved' ? el('div', { className: 'state' }, el('p', {}, "You're all caught up. New stories arrive every couple of hours."), el('button', { className: 'btn', onclick: () => go(tab) }, 'Refresh')) : '');
+  $('more').replaceChildren(done && tab !== 'saved' ? el('div', { className: 'state' }, el('p', {}, "You're all caught up. New stories arrive every couple of hours."), el('button', { className: 'btn', onclick: () => go(tab, true) }, 'Refresh')) : '');
 }
 
 function setTopic(t) { topic = t; go('digest'); }
-function go(t) {
-  tab = t; vShown = 0; setActive(null); vio?.disconnect();
-  document.body.classList.toggle('vtab', t === 'videos'); gen++; items = []; cursor = null; done = false; busy = false;
+// Each tab+topic remembers its list and scroll position; going back restores them instead of reloading.
+const views = {};
+let curKey = null;
+const scroller = () => tab === 'videos' ? $('list') : document.scrollingElement;
+function go(t, fresh) {
+  if (curKey) views[curKey] = { items, cursor, done, y: scroller().scrollTop };
+  tab = t; setActive(null); vio?.disconnect(); vShown = 0; gen++; busy = false;
+  curKey = t + ':' + (t === 'digest' ? topic : '');
+  const v = !fresh && views[curKey];
+  if (fresh) delete views[curKey];
+  ({ items, cursor, done } = v || { items: [], cursor: null, done: false });
+  document.body.classList.toggle('vtab', t === 'videos');
   $('title').textContent = { digest: 'Digest', videos: 'Videos', saved: 'Saved' }[t];
   $('date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   $('pills').hidden = t !== 'digest';
   $('banner').replaceChildren();
   document.querySelectorAll('nav button').forEach(b => b.ariaCurrent = b.dataset.tab === t ? 'page' : null);
   [...$('pills').children].forEach(b => b.ariaPressed = String(b.dataset.t === topic));
-  if (t === 'saved') render(); else loadMore();
+  if (t === 'saved' || v) render(); else loadMore();
+  const y = v ? v.y : 0;
+  if (t === 'videos') $('list').scrollTop = y; else scrollTo(0, y);
+}
+
+// ---- pull to refresh: drag down from the top of the list ----
+const ptr = el('div', { id: 'ptr', role: 'status' });
+document.body.append(ptr);
+let py = null, pd = 0;
+const pull = (txt) => { ptr.textContent = txt || ''; ptr.style.display = txt ? 'block' : 'none'; };
+addEventListener('touchstart', e => { py = !document.querySelector('.story, .land') && tab !== 'saved' && scroller().scrollTop <= 0 ? e.touches[0].clientY : null; pd = 0; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (py == null) return;
+  pd = e.touches[0].clientY - py;
+  pull(pd > 12 && scroller().scrollTop <= 0 ? (pd > 80 ? 'Release to refresh' : 'Pull to refresh') : '');
+}, { passive: true });
+addEventListener('touchend', () => { const fire = py != null && pd > 80; py = null; pull(''); if (fire) refresh(); });
+async function refresh() {
+  if (busy || tab === 'saved') return;
+  busy = true; const g = ++gen; pull('Refreshing');
+  try {
+    const rows = await fetchPage(null);
+    if (g !== gen) return;
+    items = rows; cursor = rows.length ? rows[rows.length - 1].published_at : null; done = rows.length < PAGE;
+    setActive(null); vShown = 0; $('banner').replaceChildren(); render();
+    if (tab === 'videos') $('list').scrollTop = 0; else scrollTo(0, 0);
+  } catch {
+    if (g === gen) $('banner').replaceChildren(el('div', { className: 'banner' }, navigator.onLine ? "Couldn't refresh stories. This is on our end." : "You're offline. Showing what's loaded so far."));
+  } finally { if (g === gen) { busy = false; pull(''); } }
 }
 
 // Reading mode: URL hash drives it, so the browser Back button and Escape close it.
 let opener = null;
+function figure(b) {
+  const im = el('img', { src: b.src, alt: b.text, loading: 'lazy', referrerPolicy: 'no-referrer' });
+  const f = el('figure', {}, im, b.text.length > 12 ? el('figcaption', { className: 'note' }, b.text) : null);
+  im.onerror = () => f.remove();
+  return f;
+}
 function story() {
   const old = document.querySelector('.story'); old && old.remove();
   const id = location.hash.startsWith('#story-') ? location.hash.slice(7) : null;
@@ -383,7 +431,7 @@ function story() {
     if (!d.isConnected) return;
     body.replaceChildren(...(bl.length < 2
       ? [el('p', { className: 'note' }, "Can't show this article here. Use the button below to read the original.")]
-      : [...bl.map(b => b.t === 'h' ? el('h3', {}, b.text) : el('p', {}, b.text)), el('p', { className: 'note' }, `Article text from ${host(it.url)}. All rights belong to the publisher.`)]));
+      : [...bl.map(b => b.t === 'h' ? el('h3', {}, b.text) : b.t === 'img' ? figure(b) : el('p', {}, b.text)), el('p', { className: 'note' }, `Article text from ${host(it.url)}. All rights belong to the publisher.`)]));
   });
 }
 addEventListener('hashchange', story);

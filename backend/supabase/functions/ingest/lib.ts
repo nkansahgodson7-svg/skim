@@ -62,3 +62,17 @@ export function validateMeta(raw: string): Meta | null {
     return null;
   }
 }
+
+// Reads og:image / twitter:image from page HTML; returns an absolute https URL or null.
+export function ogImage(html: string, base: string): string | null {
+  for (const tag of html.slice(0, 200_000).match(/<meta\b[^>]*>/gi) ?? []) {
+    if (!/(property|name)\s*=\s*["'](og:image(:secure_url)?|twitter:image)["']/i.test(tag)) continue;
+    const c = tag.match(/content\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!c) continue;
+    try {
+      const u = new URL(c.replace(/&amp;/g, "&"), base);
+      if (u.protocol === "https:") return u.href; // http images would be blocked as mixed content on an https page
+    } catch { /* try the next tag */ }
+  }
+  return null;
+}

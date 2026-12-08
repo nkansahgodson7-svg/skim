@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
     const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; skim-reader/0.1)", accept: "text/html" }, signal: AbortSignal.timeout(10000) });
     if (!r.ok || !(r.headers.get("content-type") ?? "").includes("html")) return json({ blocks: [] }, 200, { "cache-control": "public, max-age=300" });
     const html = (await r.text()).slice(0, 2_000_000);
-    return json({ blocks: extract(html).slice(0, 200) }, 200, { "cache-control": "public, max-age=86400" });
+    return json({ blocks: extract(html, r.url).slice(0, 200) }, 200, { "cache-control": "public, max-age=86400" });
   } catch {
     return json({ blocks: [] });
   }

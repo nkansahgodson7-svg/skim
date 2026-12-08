@@ -1,5 +1,5 @@
 // Run: node --test backend/supabase/functions/ingest/lib.test.ts
-import { test } from "node:test";
+import { ogImage, test } from "node:test";
 import assert from "node:assert/strict";
 import { canon, parseFeed, similar, validateMeta } from "./lib.ts";
 
@@ -22,4 +22,9 @@ test("validateMeta", () => {
   assert.equal(validateMeta('{"summary":"x","topic":"nope","importance":3}'), null);
   assert.equal(validateMeta('{"summary":"x","topic":"dev","importance":9}'), null);
   assert.equal(validateMeta("not json"), null);
+});
+
+Deno.test("ogImage reads either attribute order and resolves relative urls", () => {
+  if (ogImage('<meta content="/a.jpg" property="og:image">', "https://x.com/p/1") !== "https://x.com/a.jpg") throw new Error("relative");
+  if (ogImage('<meta name="twitter:image" content="http://x.com/a.jpg">', "https://x.com/") !== null) throw new Error("http");
 });

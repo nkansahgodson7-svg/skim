@@ -1,9 +1,10 @@
-import { canon, type Parsed, parseFeed, similar, TOPICS, validateMeta } from "./lib.ts";
+import { canon, ogImage, type Parsed, parseFeed, similar, TOPICS, validateMeta } from "./lib.ts";
 
 const MODEL = "claude-haiku-5-5";
 const PER_SOURCE = 10;
 const MAX_NEW = 40; // keeps a run inside the Edge Function time limit; leftovers are picked up next run
 const KEEP_DAYS = 30;
+const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[)/i; // never fetch internal hosts, HN links can point anywhere
 
 const env = (k: string) => Deno.env.get(k) ?? (() => { throw new Error(`missing env ${k}`); })();
 const BASE = `${env("SUPABASE_URL")}/rest/v1`;
@@ -112,8 +113,26 @@ async function run() {
     }
   }));
 
+  // Fill missing article images from og:image. '' marks "checked, none found" so failures are not retried every run.
+  const noImg: { id: string; url: string }[] = await db("items?kind=eq.article&image_url=is.null&select=id,url&order=published_at.desc&limit=25");
+  let images = 0;
+  const iq = [...noImg];
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let row; (row = iq.pop());) {
+      let img: string | null = null;
+      try {
+        const u = new URL(row.url);
+        if (/^https?:$/.test(u.protocol) && !PRIVATE.test(u.hostname)) {
+          const r = await fetch(row.url, { headers: { "user-agent": "Mozilla/5.0 (compatible; skim-ingest/0.1)", accept: "text/html" }, signal: AbortSignal.timeout(8000) });
+          if (r.ok) img = ogImage(await r.text(), r.url);
+        }
+      } catch { /* leave as checked, none */ }
+      try { await db(`items?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ image_url: img ?? "" }) }); if (img) images++; } catch (e) { errors.push(`image ${row.url}: ${e}`); }
+    }
+  }));
+
   await db(`items?published_at=lt.${cutoff}`, { method: "DELETE" });
-  return { sources: sources.length, candidates: fresh.length, inserted: inserted.length, summarized, errors };
+  return { sources: sources.length, candidates: fresh.length, inserted: inserted.length, summarized, images, errors };
 }
 
 Deno.serve(async (req) => {
