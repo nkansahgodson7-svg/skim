@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#FFE500">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F3F0">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0B0B">
 <meta name="description" content="A fast, visual daily digest of AI and tech news and videos, with AI summaries.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -123,8 +124,26 @@ body.vtab{background:#000;color:#fff}
 .land{position:fixed;inset:0;z-index:6;background:#000;display:grid;place-items:center}
 .land iframe{width:100%;height:100%;border-radius:0;margin:0;aspect-ratio:auto}
 .land .x{position:absolute;top:8px;left:8px;z-index:2;min-height:48px;padding:0 16px;border-radius:24px;background:rgba(0,0,0,.62);color:#fff}
-#ptr{display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:7;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:8px 16px;font-weight:600}
+#ptr{display:none;align-items:center;gap:8px;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:7;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:8px 16px 8px 12px;font-weight:600}
+#ptr .sp{display:grid;transition:transform .1s linear}
+#ptr.spin .sp{animation:s .8s linear infinite}
+#ptr.done .sp{display:none}
+#ptr.done{padding-left:16px;animation:enter .2s ease-out}
+#snack{position:fixed;left:50%;bottom:84px;transform:translate(-50%,8px);z-index:7;background:#000;color:#fff;border-radius:999px;padding:10px 20px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#snack.on{opacity:1;transform:translate(-50%,0)}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+@keyframes pop{40%{transform:scale(1.3)}}
+@keyframes sheet{from{opacity:0;transform:translateY(24px)}}
+.enter{animation:enter .22s ease-out both}
+.save.pop svg{animation:pop .24s ease-out}
+.card{transition:transform .15s}
+.card:active{transform:scale(.985)}
+.pill,.btn,nav button{transition:background-color .2s,color .2s,transform .12s}
+.pill:active,.btn:active,nav button:active{transform:scale(.95)}
+.story{animation:sheet .22s ease-out}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 html{overscroll-behavior-y:contain}
+.vend{position:absolute;left:0;right:0;bottom:72px;z-index:3;text-align:center;color:#ccc;font-size:12px;line-height:16px;padding:0 16px}
 </style>
 </head>
 <body>
@@ -157,6 +176,15 @@ let tab = 'digest', topic = 'all', items = [], cursor = null, done = false, busy
 let saved = [];
 try { saved = JSON.parse(localStorage.getItem('saved') || '[]'); } catch {}
 const isSaved = id => saved.some(s => s.id === id);
+const snack = el('div', { id: 'snack', role: 'status' });
+document.body.append(snack);
+let snackT;
+function toast(msg) { snack.textContent = msg; snack.classList.add('on'); clearTimeout(snackT); snackT = setTimeout(() => snack.classList.remove('on'), 1600); }
+function feel(sv, it) { // a small pop, a short message and a tap of vibration
+  const on = isSaved(it.id);
+  sv.ariaPressed = String(on); sv.classList.remove('pop'); void sv.offsetWidth; sv.classList.add('pop');
+  toast(on ? 'Saved' : 'Removed from Saved'); try { navigator.vibrate?.(10); } catch {}
+}
 function toggleSave(it) {
   saved = isSaved(it.id) ? saved.filter(s => s.id !== it.id) : [it, ...saved];
   try { localStorage.setItem('saved', JSON.stringify(saved)); } catch {}
@@ -229,7 +257,7 @@ function card(it, first) {
   const vid = it.kind === 'video';
   const cls = vid ? 'vid' : first && tab === 'digest' ? 'hero' : it.image_url ? 'img' : '';
   const sv = el('button', { className: 'save', ariaLabel: (isSaved(it.id) ? 'Remove from saved: ' : 'Save: ') + it.title, ariaPressed: String(isSaved(it.id)), innerHTML: BOOKMARK });
-  sv.onclick = () => { toggleSave(it); sv.ariaPressed = String(isSaved(it.id)); if (tab === 'saved') render(); };
+  sv.onclick = () => { toggleSave(it); feel(sv, it); if (tab === 'saved') render(); };
   const c = el('article', { className: 'card ' + cls });
   if (it.topic && it.topic !== 'other') c.append(el('span', { className: 'tag' }, '#' + it.topic));
   c.append(sv, el('h2', {}, el('a', { href: '#story-' + it.id }, it.title)));
@@ -252,24 +280,39 @@ function card(it, first) {
 // ---- Videos: full-screen paged feed, the centred page plays muted, one player alive at a time ----
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let vShown = 0, vcur = null, vio = null;
-let sound = false; // set once the viewer unmutes; later videos then start with sound
+let want = true; // saved preference: the viewer wants sound; starts muted anyway until the browser allows it
+try { want = localStorage.getItem('skim.sound') !== '0'; } catch {}
+const canSound = () => want && navigator.userActivation?.hasBeenActive !== false;
 function cmd(card, func) { card?.querySelector('iframe')?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*'); }
+const setMuteLabel = muted => document.querySelectorAll('.vmute').forEach(b => (b.textContent = muted ? 'Muted' : 'Sound on', b.ariaLabel = muted ? 'Unmute video' : 'Mute video'));
+// The embed reports its real state back; the badge shows that, not what we asked for.
+addEventListener('message', e => {
+  if (!/(^|\.)youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return;
+  let d; try { d = JSON.parse(e.data); } catch { return; }
+  const f = [...document.querySelectorAll('.vcard.live iframe')].find(x => x.contentWindow === e.source);
+  const card = f?.closest('.vcard');
+  if (!card) return;
+  if ((d.event === 'onReady' || d.event === 'initialDelivery') && canSound() && !card.dataset.tried) { card.dataset.tried = '1'; cmd(card, 'unMute'); }
+  if (typeof d.info?.muted === 'boolean') { card.dataset.muted = d.info.muted ? '1' : '0'; setMuteLabel(d.info.muted); }
+});
 function togglePlay(card) {
   if (!card.classList.contains('live')) { setActive(card, true); return; }
   const p = !card.classList.contains('paused');
   card.classList.toggle('paused', p); cmd(card, p ? 'pauseVideo' : 'playVideo');
 }
 function toggleSound(card) {
-  sound = !sound; cmd(card, sound ? 'unMute' : 'mute');
-  document.querySelectorAll('.vmute').forEach(b => (b.textContent = sound ? 'Sound on' : 'Muted', b.ariaLabel = sound ? 'Mute video' : 'Unmute video'));
+  const muted = card.dataset.muted !== '0';
+  want = muted; try { localStorage.setItem('skim.sound', want ? '1' : '0'); } catch {}
+  cmd(card, muted ? 'unMute' : 'mute'); setMuteLabel(!muted);
 }
 function setActive(card, force) {
   vcur = card;
-  document.querySelectorAll('.vcard.live').forEach(c => { if (c !== card) { c.classList.remove('live', 'paused'); c.querySelector('iframe')?.remove(); } });
+  document.querySelectorAll('.vcard.live').forEach(c => { if (c !== card) { c.classList.remove('live', 'paused'); delete c.dataset.tried; c.dataset.muted = '1'; c.querySelector('iframe')?.remove(); } });
   if (!card || card.classList.contains('live') || (calm.matches && !force) || location.hash || document.querySelector('.land')) return;
   card.classList.add('live');
   const id = encodeURIComponent(card.dataset.yt);
-  const f = el('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=${sound ? 0 : 1}&controls=0&playsinline=1&loop=1&playlist=${id}&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`, allow: 'autoplay; encrypted-media', title: card.dataset.title, tabIndex: -1 });
+  const f = el('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&controls=0&playsinline=1&loop=1&playlist=${id}&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`, allow: 'autoplay; encrypted-media', title: card.dataset.title, tabIndex: -1 });
+  f.onload = () => f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
   card.querySelector('.vmedia').insertBefore(f, card.querySelector('.vpause'));
 }
 function share(it) {
@@ -291,7 +334,7 @@ function land(it) {
 function vcard(it) {
   const id = ytId(it.url);
   const sv = el('button', { className: 'save', ariaLabel: 'Save: ' + it.title, ariaPressed: String(isSaved(it.id)), innerHTML: BOOKMARK });
-  sv.onclick = () => { toggleSave(it); sv.ariaPressed = String(isSaved(it.id)); };
+  sv.onclick = () => { toggleSave(it); feel(sv, it); };
   const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const c = el('article', { className: 'vcard' },
     el('div', { className: 'vmedia' },
@@ -299,7 +342,7 @@ function vcard(it) {
       el('span', { className: 'play' }, el('span', { innerHTML: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>' })),
       el('span', { className: 'vpause' }, el('span', { innerHTML: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>' })),
       el('button', { className: 'hit', ariaLabel: 'Pause or play: ' + it.title, onclick: () => togglePlay(c) }),
-      el('button', { className: 'vmute', ariaLabel: sound ? 'Mute video' : 'Unmute video', onclick: () => toggleSound(c) }, sound ? 'Sound on' : 'Muted')),
+      el('button', { className: 'vmute', ariaLabel: 'Unmute video', onclick: () => toggleSound(c) }, 'Muted')),
     el('div', { className: 'vrail' }, sv,
       el('button', { ariaLabel: 'Share', innerHTML: ic('<path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7"/>'), onclick: () => share(it) }),
       el('button', { ariaLabel: 'Watch in landscape', innerHTML: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), onclick: () => land(it) })),
@@ -323,9 +366,10 @@ function renderVideos() {
   if (!vShown) $('list').replaceChildren();
   $('list').append(...items.slice(vShown).map(vcard));
   vShown = items.length;
-  $('more').replaceChildren(done ? el('div', { className: 'state' }, 'No more videos. Check back after the next update.') : '');
+  if (done && !$('list').querySelector('.vend')) $('list').lastElementChild.append(el('div', { className: 'vend' }, 'No more videos. Check back after the next update.'));
 }
 
+const seen = new Set();
 function render() {
   if (tab === 'videos' && items.length) return renderVideos();
   const list = tab === 'saved' ? saved : items;
@@ -337,7 +381,12 @@ function render() {
     $('more').replaceChildren();
     return;
   }
-  $('list').replaceChildren(...list.map((it, i) => card(it, i === 0)));
+  let n = 0;
+  $('list').replaceChildren(...list.map((it, i) => {
+    const c = card(it, i === 0);
+    if (!seen.has(it.id)) { seen.add(it.id); c.classList.add('enter'); c.style.animationDelay = Math.min(n++, 6) * 40 + 'ms'; }
+    return c;
+  }));
   $('more').replaceChildren(done && tab !== 'saved' ? el('div', { className: 'state' }, el('p', {}, "You're all caught up. New stories arrive every couple of hours."), el('button', { className: 'btn', onclick: () => go(tab, true) }, 'Refresh')) : '');
 }
 
@@ -346,7 +395,9 @@ function setTopic(t) { topic = t; go('digest'); }
 const views = {};
 let curKey = null;
 const scroller = () => tab === 'videos' ? $('list') : document.scrollingElement;
+const tcs = [...document.querySelectorAll('meta[name=theme-color]')];
 function go(t, fresh) {
+  tcs.forEach(m => (m.dataset.c ||= m.content, m.content = t === 'videos' ? '#000000' : m.dataset.c)); // black status bar over the video feed
   if (curKey) views[curKey] = { items, cursor, done, y: scroller().scrollTop };
   tab = t; setActive(null); vio?.disconnect(); vShown = 0; gen++; busy = false;
   curKey = t + ':' + (t === 'digest' ? topic : '');
@@ -366,29 +417,47 @@ function go(t, fresh) {
 }
 
 // ---- pull to refresh: drag down from the top of the list ----
-const ptr = el('div', { id: 'ptr', role: 'status' });
+const ptr = el('div', { id: 'ptr', role: 'status' },
+  el('span', { className: 'sp', innerHTML: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>' }),
+  el('span', { className: 'tx' }));
 document.body.append(ptr);
-let py = null, pd = 0;
-const pull = (txt) => { ptr.textContent = txt || ''; ptr.style.display = txt ? 'block' : 'none'; };
-addEventListener('touchstart', e => { py = !document.querySelector('.story, .land') && tab !== 'saved' && scroller().scrollTop <= 0 ? e.touches[0].clientY : null; pd = 0; }, { passive: true });
+let py = null, pd = 0, refreshing = false, ptrT;
+function pull(txt, mode) {
+  clearTimeout(ptrT);
+  ptr.style.display = txt ? 'flex' : 'none'; ptr.className = mode || '';
+  ptr.querySelector('.tx').textContent = txt || '';
+  ptr.querySelector('.sp').style.transform = mode === 'pulling' ? `rotate(${pd * 2.5}deg)` : '';
+}
+addEventListener('touchstart', e => { py = !document.querySelector('.story, .land') && tab !== 'saved' && !refreshing && scroller().scrollTop <= 0 ? e.touches[0].clientY : null; pd = 0; }, { passive: true });
 addEventListener('touchmove', e => {
   if (py == null) return;
   pd = e.touches[0].clientY - py;
-  pull(pd > 12 && scroller().scrollTop <= 0 ? (pd > 80 ? 'Release to refresh' : 'Pull to refresh') : '');
-}, { passive: true });
-addEventListener('touchend', () => { const fire = py != null && pd > 80; py = null; pull(''); if (fire) refresh(); });
+  const pulling = pd > 12 && scroller().scrollTop <= 0;
+  if (pulling && e.cancelable) e.preventDefault(); // stop the browser taking over the drag; only while pulling down at the top
+  pull(pulling ? (pd > 80 ? 'Release to refresh' : 'Pull to refresh') : '', 'pulling');
+}, { passive: false });
+const pullEnd = () => { const fire = py != null && pd > 80; py = null; if (!refreshing) pull(''); if (fire) refresh(); };
+addEventListener('touchend', pullEnd);
+addEventListener('touchcancel', pullEnd);
 async function refresh() {
-  if (busy || tab === 'saved') return;
-  busy = true; const g = ++gen; pull('Refreshing');
+  if (tab === 'saved' || refreshing) return;
+  refreshing = true; busy = true; const g = ++gen; pull('Refreshing', 'spin');
+  const old = new Set(items.map(i => i.id));
+  let msg = '';
   try {
     const rows = await fetchPage(null);
     if (g !== gen) return;
+    const fresh = rows.filter(r => !old.has(r.id)).length, noun = tab === 'videos' ? 'video' : 'stor';
     items = rows; cursor = rows.length ? rows[rows.length - 1].published_at : null; done = rows.length < PAGE;
     setActive(null); vShown = 0; $('banner').replaceChildren(); render();
     if (tab === 'videos') $('list').scrollTop = 0; else scrollTo(0, 0);
+    msg = fresh ? `${fresh} new ${noun}${tab === 'videos' ? (fresh > 1 ? 's' : '') : (fresh > 1 ? 'ies' : 'y')}` : "You're up to date";
   } catch {
     if (g === gen) $('banner').replaceChildren(el('div', { className: 'banner' }, navigator.onLine ? "Couldn't refresh stories. This is on our end." : "You're offline. Showing what's loaded so far."));
-  } finally { if (g === gen) { busy = false; pull(''); } }
+  } finally {
+    refreshing = false; if (g === gen) busy = false;
+    pull(msg, 'done'); if (msg) ptrT = setTimeout(() => pull(''), 1800);
+  }
 }
 
 // Reading mode: URL hash drives it, so the browser Back button and Escape close it.
@@ -411,7 +480,7 @@ function story() {
   const vid = it.kind === 'video', yt = vid && ytId(it.url);
   const back = el('button', { className: 'back', ariaLabel: 'Back', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>', onclick: () => history.back() });
   const sv = el('button', { className: 'save', ariaLabel: (isSaved(it.id) ? 'Remove from saved: ' : 'Save: ') + it.title, ariaPressed: String(isSaved(it.id)), innerHTML: BOOKMARK });
-  sv.onclick = () => { toggleSave(it); sv.ariaPressed = String(isSaved(it.id)); };
+  sv.onclick = () => { toggleSave(it); feel(sv, it); };
   const img = vid ? `https://i.ytimg.com/vi/${encodeURIComponent(yt)}/hqdefault.jpg` : it.image_url;
   const cta = vid ? 'Watch on YouTube' : 'Read original on ' + host(it.url);
   const body = el('div', { className: 'body' }, el('p', { className: 'note' }, 'Loading article…'));
