@@ -2,3 +2,6 @@ project_id = "skim"
 
 [functions.ingest]
 verify_jwt = false # callers authenticate with the x-cron-secret header instead
+
+[functions.article]
+verify_jwt = false # public read of already-stored items; the function only fetches URLs found in the items table
