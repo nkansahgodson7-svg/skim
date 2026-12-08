@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FFE500">
+<meta name="description" content="A fast, visual daily digest of AI and tech news and videos, with AI summaries.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Skim</title>
 <style>
 :root{--bg:#F3F3F0;--on:#1A1C1B;--var:#505A56;--line:#E2E2DD;--accent:#FFE500;--on-accent:#111;--soft:#FFF3A6;--on-soft:#2E2900;--dark:#202020;--light:#E9E9EC;--on-light:#161616;--skel:#E6E6E1;--err:#B3261C}
@@ -94,8 +100,12 @@ body.vtab{background:#000;color:#fff}
 .vmedia img,.vmedia iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;border-radius:0;display:block}
 .vmedia .hit{position:absolute;inset:0;z-index:2;width:100%}
 .vmedia .play{z-index:1}
-.vmute{position:absolute;top:8px;right:8px;z-index:3;display:none;background:rgba(0,0,0,.62);color:#fff;border-radius:16px;padding:4px 12px;font-size:12px;line-height:16px}
+.vmute{position:absolute;top:4px;right:4px;z-index:3;display:none;min-width:48px;min-height:48px;padding:0 14px;background:rgba(0,0,0,.62);color:#fff;border-radius:24px;font-size:12px;line-height:16px}
 .live .vmute{display:block}
+.live .play{display:none}
+.vpause{position:absolute;inset:0;z-index:1;display:none;place-items:center;pointer-events:none}
+.paused .vpause{display:grid}
+.vpause span{width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
 .vtop{position:fixed;top:8px;left:16px;z-index:6;background:rgba(0,0,0,.62);color:#fff;border-radius:16px;padding:4px 14px;font-weight:700;font-size:17px;line-height:24px;display:none}
 .vtab .vtop{display:block}
 .vrail{position:absolute;right:8px;bottom:104px;z-index:3;display:flex;flex-direction:column;gap:8px}
@@ -237,14 +247,25 @@ function card(it, first) {
 // ---- Videos: full-screen paged feed, the centred page plays muted, one player alive at a time ----
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let vShown = 0, vcur = null, vio = null;
-function setActive(card) {
+let sound = false; // set once the viewer unmutes; later videos then start with sound
+function cmd(card, func) { card?.querySelector('iframe')?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*'); }
+function togglePlay(card) {
+  if (!card.classList.contains('live')) { setActive(card, true); return; }
+  const p = !card.classList.contains('paused');
+  card.classList.toggle('paused', p); cmd(card, p ? 'pauseVideo' : 'playVideo');
+}
+function toggleSound(card) {
+  sound = !sound; cmd(card, sound ? 'unMute' : 'mute');
+  document.querySelectorAll('.vmute').forEach(b => (b.textContent = sound ? 'Sound on' : 'Muted', b.ariaLabel = sound ? 'Mute video' : 'Unmute video'));
+}
+function setActive(card, force) {
   vcur = card;
-  document.querySelectorAll('.vcard.live').forEach(c => { if (c !== card) { c.classList.remove('live'); c.querySelector('iframe')?.remove(); } });
-  if (!card || card.classList.contains('live') || calm.matches || location.hash || document.querySelector('.land')) return;
+  document.querySelectorAll('.vcard.live').forEach(c => { if (c !== card) { c.classList.remove('live', 'paused'); c.querySelector('iframe')?.remove(); } });
+  if (!card || card.classList.contains('live') || (calm.matches && !force) || location.hash || document.querySelector('.land')) return;
   card.classList.add('live');
   const id = encodeURIComponent(card.dataset.yt);
-  const f = el('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&controls=0&playsinline=1&loop=1&playlist=${id}&modestbranding=1`, allow: 'autoplay; encrypted-media', title: card.dataset.title, tabIndex: -1 });
-  card.querySelector('.vmedia').insertBefore(f, card.querySelector('.vmute'));
+  const f = el('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=${sound ? 0 : 1}&controls=0&playsinline=1&loop=1&playlist=${id}&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`, allow: 'autoplay; encrypted-media', title: card.dataset.title, tabIndex: -1 });
+  card.querySelector('.vmedia').insertBefore(f, card.querySelector('.vpause'));
 }
 function share(it) {
   const u = safeUrl(it.url);
@@ -270,9 +291,10 @@ function vcard(it) {
   const c = el('article', { className: 'vcard' },
     el('div', { className: 'vmedia' },
       el('img', { src: it.image_url || `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`, alt: '', loading: 'lazy' }),
-      calm.matches ? el('span', { className: 'play' }, el('span', { innerHTML: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>' })) : null,
-      el('span', { className: 'vmute' }, 'Muted'),
-      el('a', { className: 'hit', href: '#story-' + it.id, ariaLabel: 'Watch with sound: ' + it.title })),
+      el('span', { className: 'play' }, el('span', { innerHTML: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>' })),
+      el('span', { className: 'vpause' }, el('span', { innerHTML: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>' })),
+      el('button', { className: 'hit', ariaLabel: 'Pause or play: ' + it.title, onclick: () => togglePlay(c) }),
+      el('button', { className: 'vmute', ariaLabel: sound ? 'Mute video' : 'Unmute video', onclick: () => toggleSound(c) }, sound ? 'Sound on' : 'Muted')),
     el('div', { className: 'vrail' }, sv,
       el('button', { ariaLabel: 'Share', innerHTML: ic('<path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7"/>'), onclick: () => share(it) }),
       el('button', { ariaLabel: 'Watch in landscape', innerHTML: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), onclick: () => land(it) })),
@@ -377,6 +399,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.data
 // Infinite scroll: load the next page while the sentinel is within 600px of the viewport.
 new IntersectionObserver(e => e[0].isIntersecting && loadMore(), { rootMargin: '600px' }).observe($('sentinel'));
 addEventListener('online', () => items.length || loadMore());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 go('digest');
 if (location.hash) history.replaceState(null, '', location.pathname); // items aren't loaded yet on a deep link
 </script>
