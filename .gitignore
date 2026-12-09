@@ -1,2 +1,6 @@
 backend/.env
 mock-frontend/
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
