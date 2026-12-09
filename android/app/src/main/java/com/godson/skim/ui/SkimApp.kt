@@ -20,7 +20,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import com.godson.skim.R
+import com.godson.skim.SkimApplication
+import com.godson.skim.ui.digest.DigestScreen
+import com.godson.skim.ui.digest.DigestViewModel
+import com.godson.skim.ui.story.StoryScreen
+import com.godson.skim.ui.story.StoryViewModel
 import com.godson.skim.ui.components.Dock
 import com.godson.skim.ui.components.DockTab
 
@@ -36,15 +48,44 @@ private val destinations = listOf(
 fun SkimApp() {
     val nav = rememberNavController()
     val route by nav.currentBackStackEntryAsState()
-    val selected = destinations.indexOfFirst { it.route == route?.destination?.route }.coerceAtLeast(0)
+    val current = route?.destination?.route
+    val selected = destinations.indexOfFirst { it.route == current }.coerceAtLeast(0)
+    val context = LocalContext.current
+    val container = (context.applicationContext as SkimApplication).container
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         NavHost(nav, startDestination = "digest", modifier = Modifier.fillMaxSize()) {
-            destinations.forEach { d ->
-                composable(d.route) { Placeholder(d.tab.label) }
+            composable("digest") {
+                val vm: DigestViewModel = viewModel(factory = DigestViewModel.Factory(container))
+                val state by vm.state.collectAsStateWithLifecycle()
+                DigestScreen(
+                    state = state,
+                    onTopic = vm::selectTopic,
+                    onRefresh = vm::refresh,
+                    onLoadMore = vm::loadMore,
+                    onOpen = { nav.navigate("story/${it.id}") },
+                    onSave = {}, // bookmarks arrive with M5
+                    onRetry = vm::retry,
+                )
+            }
+            composable("videos") { Placeholder("Videos") }
+            composable("saved") { Placeholder("Saved") }
+            composable(
+                "story/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                val vm: StoryViewModel = viewModel(factory = StoryViewModel.Factory(container, id))
+                val state by vm.state.collectAsStateWithLifecycle()
+                StoryScreen(
+                    state = state,
+                    onBack = { nav.popBackStack() },
+                    onOpenOriginal = { context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) },
+                    onSave = {},
+                )
             }
         }
-        Dock(
+        if (current != null && !current.startsWith("story")) Dock(
             tabs = destinations.map { it.tab },
             selected = selected,
             onSelect = { i ->
