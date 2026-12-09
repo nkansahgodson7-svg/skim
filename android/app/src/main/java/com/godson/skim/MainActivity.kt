@@ -3,15 +3,17 @@ package com.godson.skim
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import com.godson.skim.ui.SkimApp
+import com.godson.skim.ui.theme.SkimTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Text("Skim")
+            SkimTheme {
+                SkimApp()
             }
         }
     }
