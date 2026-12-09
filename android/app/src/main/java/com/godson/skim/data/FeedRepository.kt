@@ -22,21 +22,23 @@ class FeedRepository(private val api: FeedApi, private val dao: FeedItemDao) {
 
     fun observeItem(id: String): Flow<FeedItemEntity?> = dao.observeById(id)
 
-    suspend fun refresh(topic: String?): FetchResult = fetch(topic, before = null)
+    suspend fun refresh(topic: String?): FetchResult = fetch(topic, before = null, replace = true)
 
     suspend fun loadMore(topic: String?): FetchResult {
         val oldest = dao.oldestPublishedAt(KIND, topic) ?: return refresh(topic)
-        return fetch(topic, before = cursorOf(oldest))
+        return fetch(topic, before = cursorOf(oldest), replace = false)
     }
 
-    private suspend fun fetch(topic: String?, before: String?): FetchResult = try {
+    private suspend fun fetch(topic: String?, before: String?, replace: Boolean): FetchResult = try {
         val rows = api.feed(
             before = before?.let { "lt.$it" },
             topic = topic?.let { "eq.$it" },
             kind = "eq.$KIND",
             limit = PAGE_SIZE,
         )
-        dao.upsert(rows.map { it.toEntity() })
+        val entities = rows.map { it.toEntity() }
+        // A successful refresh swaps the list for the newest page; a failed one (above) keeps the cache.
+        if (replace) dao.replaceFeed(KIND, topic, entities) else dao.upsert(entities)
         FetchResult.Success(endReached = rows.size < PAGE_SIZE)
     } catch (e: CancellationException) {
         throw e

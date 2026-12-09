@@ -35,13 +35,15 @@ class FeedLogicTest {
         }
     }
 
-    private class FakeDao(val oldest: Long? = null) : FeedItemDao {
+    private class FakeDao(val oldest: Long? = null) : FeedItemDao() {
         var saved = 0
+        var deleted = 0
         override fun observeAll(): Flow<List<FeedItemEntity>> = emptyFlow()
         override fun observe(kind: String, topic: String?): Flow<List<FeedItemEntity>> = emptyFlow()
         override suspend fun oldestPublishedAt(kind: String, topic: String?) = oldest
         override fun observeById(id: String): Flow<FeedItemEntity?> = emptyFlow()
         override suspend fun upsert(items: List<FeedItemEntity>) { saved += items.size }
+        override suspend fun deleteFeed(kind: String, topic: String?) { deleted++ }
     }
 
     @Test
@@ -72,6 +74,18 @@ class FeedLogicTest {
     fun fullPageIsNotEnd() = runBlocking {
         val r = FeedRepository(FakeApi(rows = List(20) { dto(it) }), FakeDao()).refresh(null)
         assertEquals(FetchResult.Success(endReached = false), r)
+    }
+
+    @Test
+    fun refreshReplacesCacheButFailedRefreshAndLoadMoreKeepIt() = runBlocking {
+        val dao = FakeDao(oldest = 1767225600000L)
+        FeedRepository(FakeApi(rows = List(2) { dto(it) }), dao).refresh(null)
+        assertEquals(1, dao.deleted)
+        assertEquals(2, dao.saved)
+
+        FeedRepository(FakeApi(fail = java.io.IOException()), dao).refresh(null)
+        FeedRepository(FakeApi(rows = List(2) { dto(it) }), dao).loadMore(null)
+        assertEquals(1, dao.deleted)
     }
 
     @Test
