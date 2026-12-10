@@ -84,7 +84,7 @@ fun StoryScreen(
                     ),
                 ) { Text("Go back", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
-            is StoryUiState.Content -> StoryContent(state.item, onBack, onOpenOriginal, onSave)
+            is StoryUiState.Content -> StoryContent(state.item, state.isSaved, onBack, onOpenOriginal, onSave)
         }
     }
 }
@@ -102,6 +102,7 @@ private fun SkeletonBar(width: Float, height: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun StoryContent(
     item: FeedItemEntity,
+    isSaved: Boolean,
     onBack: () -> Unit,
     onOpenOriginal: (String) -> Unit,
     onSave: (FeedItemEntity) -> Unit,
@@ -134,7 +135,11 @@ private fun StoryContent(
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back", tint = Color.White)
                 }
                 IconButton(onClick = { onSave(item) }, modifier = Modifier.background(scrim, CircleShape)) {
-                    Icon(painterResource(R.drawable.ic_bookmark), contentDescription = "Save story", tint = Color.White)
+                    Icon(
+                        painterResource(if (isSaved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark),
+                        contentDescription = if (isSaved) "Remove from saved" else "Save story",
+                        tint = Color.White,
+                    )
                 }
             }
         }

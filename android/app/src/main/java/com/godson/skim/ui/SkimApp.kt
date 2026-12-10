@@ -64,7 +64,7 @@ fun SkimApp() {
                     onRefresh = vm::refresh,
                     onLoadMore = vm::loadMore,
                     onOpen = { nav.navigate("story/${it.id}") },
-                    onSave = {}, // bookmarks arrive with M5
+                    onSave = vm::toggleSaved,
                     onRetry = vm::retry,
                 )
             }
@@ -81,7 +81,7 @@ fun SkimApp() {
                     state = state,
                     onBack = { nav.popBackStack() },
                     onOpenOriginal = { context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) },
-                    onSave = {},
+                    onSave = vm::toggleSaved,
                 )
             }
         }

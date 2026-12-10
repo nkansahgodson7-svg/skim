@@ -25,6 +25,8 @@ sealed interface DigestUiState {
         val lastUpdatedMillis: Long?,
         /** No more pages: show "That's everything for today." */
         val endReached: Boolean,
+        /** Ids of bookmarked items, for the filled bookmark icon. */
+        val savedIds: Set<String> = emptySet(),
     ) : DigestUiState
 
     data class Empty(override val topic: String?) : DigestUiState

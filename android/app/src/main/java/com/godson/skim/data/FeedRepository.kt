@@ -17,15 +17,20 @@ sealed interface FetchResult {
     data object ServerError : FetchResult
 }
 
-class FeedRepository(private val api: FeedApi, private val dao: FeedItemDao) {
-    fun observeArticles(topic: String?): Flow<List<FeedItemEntity>> = dao.observe(KIND, topic)
+/** [kind] is `article` (Digest) or `video` (Videos); each kind has its own cache in feed_item. */
+class FeedRepository(
+    private val api: FeedApi,
+    private val dao: FeedItemDao,
+    private val kind: String = "article",
+) {
+    fun observeFeed(topic: String?): Flow<List<FeedItemEntity>> = dao.observe(kind, topic)
 
     fun observeItem(id: String): Flow<FeedItemEntity?> = dao.observeById(id)
 
     suspend fun refresh(topic: String?): FetchResult = fetch(topic, before = null, replace = true)
 
     suspend fun loadMore(topic: String?): FetchResult {
-        val oldest = dao.oldestPublishedAt(KIND, topic) ?: return refresh(topic)
+        val oldest = dao.oldestPublishedAt(kind, topic) ?: return refresh(topic)
         return fetch(topic, before = cursorOf(oldest), replace = false)
     }
 
@@ -33,12 +38,12 @@ class FeedRepository(private val api: FeedApi, private val dao: FeedItemDao) {
         val rows = api.feed(
             before = before?.let { "lt.$it" },
             topic = topic?.let { "eq.$it" },
-            kind = "eq.$KIND",
+            kind = "eq.$kind",
             limit = PAGE_SIZE,
         )
         val entities = rows.map { it.toEntity() }
         // A successful refresh swaps the list for the newest page; a failed one (above) keeps the cache.
-        if (replace) dao.replaceFeed(KIND, topic, entities) else dao.upsert(entities)
+        if (replace) dao.replaceFeed(kind, topic, entities) else dao.upsert(entities)
         FetchResult.Success(endReached = rows.size < PAGE_SIZE)
     } catch (e: CancellationException) {
         throw e
@@ -48,7 +53,6 @@ class FeedRepository(private val api: FeedApi, private val dao: FeedItemDao) {
 
     companion object {
         const val PAGE_SIZE = 20
-        private const val KIND = "article"
 
         fun cursorOf(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).toString()
 

@@ -38,12 +38,16 @@ class FeedLogicTest {
     private class FakeDao(val oldest: Long? = null) : FeedItemDao() {
         var saved = 0
         var deleted = 0
+        var deletedKind: String? = null
         override fun observeAll(): Flow<List<FeedItemEntity>> = emptyFlow()
         override fun observe(kind: String, topic: String?): Flow<List<FeedItemEntity>> = emptyFlow()
         override suspend fun oldestPublishedAt(kind: String, topic: String?) = oldest
         override fun observeById(id: String): Flow<FeedItemEntity?> = emptyFlow()
         override suspend fun upsert(items: List<FeedItemEntity>) { saved += items.size }
-        override suspend fun deleteFeed(kind: String, topic: String?) { deleted++ }
+        override suspend fun deleteFeed(kind: String, topic: String?) {
+            deleted++
+            deletedKind = kind
+        }
     }
 
     @Test
@@ -86,6 +90,15 @@ class FeedLogicTest {
         FeedRepository(FakeApi(fail = java.io.IOException()), dao).refresh(null)
         FeedRepository(FakeApi(rows = List(2) { dto(it) }), dao).loadMore(null)
         assertEquals(1, dao.deleted)
+    }
+
+    @Test
+    fun videoRepositoryRequestsAndReplacesOnlyVideos() = runBlocking {
+        val api = FakeApi(rows = List(2) { dto(it) })
+        val dao = FakeDao()
+        FeedRepository(api, dao, kind = "video").refresh(null)
+        assertEquals("eq.video", api.last?.third)
+        assertEquals("video", dao.deletedKind)
     }
 
     @Test

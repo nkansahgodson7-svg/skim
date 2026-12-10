@@ -181,7 +181,13 @@ private fun ContentBody(
                         item.imageUrl != null -> FeedCardType.Image
                         else -> FeedCardType.Text
                     }
-                    FeedCard(item = item, type = type, onClick = { onOpen(item) }, onSave = { onSave(item) })
+                    FeedCard(
+                        item = item,
+                        type = type,
+                        isSaved = item.id in state.savedIds,
+                        onClick = { onOpen(item) },
+                        onSave = { onSave(item) },
+                    )
                 }
                 if (state.isLoadingMore) {
                     item {

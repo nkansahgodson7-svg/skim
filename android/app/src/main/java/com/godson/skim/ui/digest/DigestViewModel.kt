@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.godson.skim.AppContainer
 import com.godson.skim.data.FeedRepository
 import com.godson.skim.data.FetchResult
+import com.godson.skim.data.SavedRepository
 import com.godson.skim.data.local.FeedItemEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,7 +28,12 @@ internal data class FetchState(
     val endReached: Boolean = false,
 )
 
-internal fun digestState(topic: String?, items: List<FeedItemEntity>, f: FetchState): DigestUiState = when {
+internal fun digestState(
+    topic: String?,
+    items: List<FeedItemEntity>,
+    f: FetchState,
+    savedIds: Set<String> = emptySet(),
+): DigestUiState = when {
     items.isNotEmpty() -> DigestUiState.Content(
         topic = topic,
         items = items,
@@ -36,6 +42,7 @@ internal fun digestState(topic: String?, items: List<FeedItemEntity>, f: FetchSt
         isOffline = f.failure == FetchResult.Offline,
         lastUpdatedMillis = f.lastUpdatedMillis,
         endReached = f.endReached,
+        savedIds = savedIds,
     )
     f.refreshing || !f.attempted -> DigestUiState.Loading(topic)
     f.failure != null -> DigestUiState.Error(topic, offline = f.failure == FetchResult.Offline)
@@ -43,13 +50,15 @@ internal fun digestState(topic: String?, items: List<FeedItemEntity>, f: FetchSt
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class DigestViewModel(private val repo: FeedRepository) : ViewModel() {
+class DigestViewModel(private val repo: FeedRepository, private val saved: SavedRepository) : ViewModel() {
     private val topic = MutableStateFlow<String?>(null)
     private val fetch = MutableStateFlow(FetchState(refreshing = true))
     private var job: Job? = null
 
     val state: StateFlow<DigestUiState> = topic
-        .flatMapLatest { t -> combine(repo.observeArticles(t), fetch) { items, f -> digestState(t, items, f) } }
+        .flatMapLatest { t ->
+            combine(repo.observeFeed(t), fetch, saved.observeIds()) { items, f, ids -> digestState(t, items, f, ids) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DigestUiState.Loading(null))
 
     init {
@@ -71,6 +80,10 @@ class DigestViewModel(private val repo: FeedRepository) : ViewModel() {
     }
 
     fun retry() = refresh()
+
+    fun toggleSaved(item: FeedItemEntity) {
+        viewModelScope.launch { saved.toggle(item) }
+    }
 
     fun loadMore() {
         val f = fetch.value
@@ -104,6 +117,9 @@ class DigestViewModel(private val repo: FeedRepository) : ViewModel() {
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            DigestViewModel(FeedRepository(container.feedApi, container.database.feedItemDao())) as T
+            DigestViewModel(
+                FeedRepository(container.feedApi, container.database.feedItemDao()),
+                container.savedRepository,
+            ) as T
     }
 }

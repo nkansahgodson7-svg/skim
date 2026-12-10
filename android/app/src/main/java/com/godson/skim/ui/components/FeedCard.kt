@@ -48,6 +48,7 @@ fun topicCoverColor(topic: String?): Color = when (topic) {
 fun FeedCard(
     item: FeedItemEntity,
     type: FeedCardType,
+    isSaved: Boolean,
     onClick: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
@@ -109,8 +110,8 @@ fun FeedCard(
             }
             IconButton(onClick = onSave) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_bookmark),
-                    contentDescription = "Save story",
+                    painter = painterResource(if (isSaved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark),
+                    contentDescription = if (isSaved) "Remove from saved" else "Save story",
                     tint = content,
                 )
             }
