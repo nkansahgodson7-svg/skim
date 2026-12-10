@@ -25,12 +25,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.godson.skim.R
 import com.godson.skim.SkimApplication
 import com.godson.skim.ui.digest.DigestScreen
 import com.godson.skim.ui.digest.DigestViewModel
+import com.godson.skim.ui.saved.SavedScreen
+import com.godson.skim.ui.saved.SavedViewModel
 import com.godson.skim.ui.story.StoryScreen
 import com.godson.skim.ui.story.StoryViewModel
 import com.godson.skim.ui.components.Dock
@@ -69,7 +72,16 @@ fun SkimApp() {
                 )
             }
             composable("videos") { Placeholder("Videos") }
-            composable("saved") { Placeholder("Saved") }
+            composable("saved") {
+                val vm: SavedViewModel = viewModel(factory = SavedViewModel.Factory(container))
+                val state by vm.state.collectAsStateWithLifecycle()
+                SavedScreen(
+                    state = state,
+                    // shortcut: saved videos open the Story route (works offline), not an in-app player.
+                    onOpen = { nav.navigate("story/${it.id}") },
+                    onGoToDigest = { nav.navigateToTab("digest") },
+                )
+            }
             composable(
                 "story/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
@@ -113,4 +125,10 @@ private fun Placeholder(title: String) {
         fontSize = 28.sp,
         fontWeight = FontWeight.Bold,
     )
+}
+
+private fun NavHostController.navigateToTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
 }
