@@ -5,16 +5,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,6 +35,8 @@ import com.godson.skim.ui.saved.SavedScreen
 import com.godson.skim.ui.saved.SavedViewModel
 import com.godson.skim.ui.story.StoryScreen
 import com.godson.skim.ui.story.StoryViewModel
+import com.godson.skim.ui.videos.VideosScreen
+import com.godson.skim.ui.videos.VideosViewModel
 import com.godson.skim.ui.components.Dock
 import com.godson.skim.ui.components.DockTab
 
@@ -55,6 +56,7 @@ fun SkimApp() {
     val selected = destinations.indexOfFirst { it.route == current }.coerceAtLeast(0)
     val context = LocalContext.current
     val container = (context.applicationContext as SkimApplication).container
+    var videoLandscape by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         NavHost(nav, startDestination = "digest", modifier = Modifier.fillMaxSize()) {
@@ -71,13 +73,26 @@ fun SkimApp() {
                     onRetry = vm::retry,
                 )
             }
-            composable("videos") { Placeholder("Videos") }
+            composable("videos") {
+                val vm: VideosViewModel = viewModel(factory = VideosViewModel.Factory(container))
+                val state by vm.state.collectAsStateWithLifecycle()
+                VideosScreen(
+                    state = state,
+                    landscape = videoLandscape,
+                    onLandscape = { videoLandscape = it },
+                    onRefresh = vm::refresh,
+                    onLoadMore = vm::loadMore,
+                    onSave = vm::toggleSaved,
+                    onRetry = vm::refresh,
+                )
+            }
             composable("saved") {
                 val vm: SavedViewModel = viewModel(factory = SavedViewModel.Factory(container))
                 val state by vm.state.collectAsStateWithLifecycle()
                 SavedScreen(
                     state = state,
-                    // shortcut: saved videos open the Story route (works offline), not an in-app player.
+                    // shortcut: saved videos open the Story route (works offline, its button links to YouTube),
+                    // not an in-app player; add a player route if people want to watch from Saved.
                     onOpen = { nav.navigate("story/${it.id}") },
                     onGoToDigest = { nav.navigateToTab("digest") },
                 )
@@ -97,34 +112,17 @@ fun SkimApp() {
                 )
             }
         }
-        if (current != null && !current.startsWith("story")) Dock(
+        val hideDock = current == null || current.startsWith("story") || (current == "videos" && videoLandscape)
+        if (!hideDock) Dock(
             tabs = destinations.map { it.tab },
             selected = selected,
-            onSelect = { i ->
-                nav.navigate(destinations[i].route) {
-                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
+            onSelect = { i -> nav.navigateToTab(destinations[i].route) },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
         )
     }
-}
-
-// Placeholder until M4/M5: these screens do not yet have the states DESIGN.md requires.
-@Composable
-private fun Placeholder(title: String) {
-    Text(
-        title,
-        modifier = Modifier.statusBarsPadding().padding(16.dp),
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 28.sp,
-        fontWeight = FontWeight.Bold,
-    )
 }
 
 private fun NavHostController.navigateToTab(route: String) = navigate(route) {

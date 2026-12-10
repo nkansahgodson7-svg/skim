@@ -43,5 +43,6 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:3.0.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0")
     testImplementation("junit:junit:4.13.2")
 }
